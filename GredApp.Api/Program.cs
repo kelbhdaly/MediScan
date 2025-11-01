@@ -3,6 +3,7 @@ using GredApp.Api.Extensions;
 using GredProject.Services;
 using GredProject.Services.IServices;
 using GredProject.Services.Services;
+using LungCare.Business.Services;
 using LungCare.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,6 +19,7 @@ builder.Services.AddServices();
 builder.Services.AddJWTService(builder.Configuration);
 builder.Services.AddAutoMapper(cfg => { }, AppDomain.CurrentDomain.GetAssemblies());
 builder.Services.AddDataServices();
+builder.Services.AddHostedService<DeleteUnconfirmedUsersService>();
 #endregion
 
 var app = builder.Build();

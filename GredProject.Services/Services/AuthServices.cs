@@ -20,13 +20,10 @@ public class AuthServices(UserManager<ApplicationUser> _userManager, IConfigurat
     //Login(Doctor - Patient)
     public async Task<UserDTos> LoginAsync(LoginDTOs loginDTOs)
     {
-        ApplicationUser? user = await _userManager.FindByEmailAsync(loginDTOs.Email);
-
-        if (user == null)
-            user = await _userManager.FindByNameAsync(loginDTOs.Email);
-
-        if (user == null)
-            throw new Exception("Invalid email or username.");
+        ApplicationUser? user = await _userManager.FindByEmailAsync(loginDTOs.Email) ??
+           await _userManager.FindByNameAsync(loginDTOs.Email) ;
+        if (user == null || !user.EmailConfirmed)
+            throw new Exception("Invalid Login");
 
         var passwordIsValid = await _userManager.CheckPasswordAsync(user, loginDTOs.Password);
         if (!passwordIsValid)
@@ -39,7 +36,7 @@ public class AuthServices(UserManager<ApplicationUser> _userManager, IConfigurat
             Token = await GenerateJwtToken(user)
         };
     }
-   
+
     //Doctor Register
     public async Task<string> RegisterDoctorAsync(RegisterDoctorDTOs registerDoctorDTOs)
     {
@@ -63,11 +60,10 @@ public class AuthServices(UserManager<ApplicationUser> _userManager, IConfigurat
             throw new Exception($"User registration failed: " +
                 $"{string.Join(", ", result.Errors.Select(e => e.Description))}");
 
-
         // Add Role
         await _userManager.AddToRoleAsync(user, "Doctor");
         // Add to PendingDoctor
-        var pendingdoctor = new PendingDoctor()
+        var doctor = new Doctor()
         {
             UserId = user.Id,
             FullName = registerDoctorDTOs.FullName,
@@ -76,11 +72,11 @@ public class AuthServices(UserManager<ApplicationUser> _userManager, IConfigurat
             DateOfBirth = registerDoctorDTOs.DateOfBirth
         };
 
-        var pendingRepo = _unitOfWork.GetRepository<PendingDoctor, int>();
-        await pendingRepo.AddAsync(pendingdoctor);
+        var pendingRepo = _unitOfWork.GetRepository<Doctor, int>();
+        await pendingRepo.AddAsync(doctor);
         await _unitOfWork.SaveChangesAsync();
 
-        // ConfirmEmail
+        // Send mail To Confirm Email
         var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
         var confirmationLink =
             $"{_configuration["FlutterSettings:URL"]}/confirm-email?email={user.Email}&token={Uri.EscapeDataString(token)}";
@@ -91,54 +87,21 @@ public class AuthServices(UserManager<ApplicationUser> _userManager, IConfigurat
             Subject = "Confirm your email",
             Body = confirmationLink
         });
-
         return "Registration successful! Please check your email to confirm your account.";
     }
     //Confirm Email
     public async Task<string> ConfirmEmailAsync(ConfirmEmailDTOs confirmEmailDTOs)
     {
-
         var user = await _userManager.FindByEmailAsync(confirmEmailDTOs.Email);
         if (user == null)
             throw new Exception("User not found. Please register first.");
-
 
         var result = await _userManager.ConfirmEmailAsync(user, confirmEmailDTOs.Token);
         if (!result.Succeeded)
             throw new Exception("Email confirmation failed. Please try again or request a new link.");
 
-
-        var roles = await _userManager.GetRolesAsync(user);
-
-        if (roles.Contains("Doctor"))
-        {
-            var pendingRepo = _unitOfWork.GetRepository<PendingDoctor, int>();
-            var doctorRepo = _unitOfWork.GetRepository<Doctor, int>();
-
-            var pendingDoctor = await pendingRepo
-                .GetTable().FirstOrDefaultAsync(p => p.UserId == user.Id);
-
-            if (pendingDoctor == null)
-                return "No pending doctor data found for this user.";
-
-            var doctor = new Doctor
-            {
-                UserId = user.Id,
-                FullName = pendingDoctor.FullName,
-                NationalId = pendingDoctor.NationalId,
-                MedicalLicense = pendingDoctor.MedicalLicense,
-                DateOfBirth = pendingDoctor.DateOfBirth,
-            };
-
-            await doctorRepo.AddAsync(doctor);
-            pendingRepo.Delete(pendingDoctor);
-            await _unitOfWork.SaveChangesAsync();
-        }
-        else if (roles.Contains("Patient"))
-        {
-            // نفس فكرة pending patient
-        }
-
+        
+        
         return "Email confirmed successfully. You can now log in.";
     }
 
